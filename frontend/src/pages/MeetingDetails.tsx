@@ -1,5 +1,5 @@
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   ChangeEvent,
   DragEvent,
@@ -29,8 +29,6 @@ import {
   CalendarDays,
   Clock3,
   Lightbulb,
-  PlayCircle,
-  RotateCcw,
 } from 'lucide-react'
 
 import {
@@ -177,18 +175,25 @@ export default function MeetingDetails() {
   const [uploadSuccess, setUploadSuccess] = useState(false)
   const [activeTab, setActiveTab] = useState<Tab>('summary')
 
-  // Fetch meeting details
+  
   const meetingQuery = useQuery({
     queryKey: ['meeting', meetingId],
     queryFn: () => getMeeting(meetingId!),
     enabled: Boolean(meetingId),
-    refetchInterval: (query) =>
-      ['queued', 'processing'].includes(
-        query.state.data?.status ?? ''
+
+    refetchInterval: (query) => {
+      const status = query.state.data?.status?.toLowerCase()
+
+      return ['created', 'uploaded', 'queued', 'processing'].includes(
+        status ?? ''
       )
         ? 3000
-        : false,
+        : false
+    },
+
+    refetchIntervalInBackground: false,
   })
+
 
   const meeting = meetingQuery.data
   const isCompleted = meeting?.status === 'completed'
@@ -226,10 +231,11 @@ export default function MeetingDetails() {
   })
 
   // Start AI processing
+  
   const processMutation = useMutation({
     mutationFn: () => processMeeting(meetingId!),
 
-    onSuccess: async () => {
+    onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ['meeting', meetingId],
@@ -241,13 +247,24 @@ export default function MeetingDetails() {
     },
   })
 
-  // Fetch transcript after processing completes
+  // Fetch saved transcripts independently of AI completion
   const transcriptQuery = useQuery({
     queryKey: ['transcript', meetingId],
     queryFn: () => getTranscript(meetingId!),
-    enabled: Boolean(meetingId) && isCompleted,
-    retry: 1,
+    enabled: Boolean(meetingId) && Boolean(meeting),
+    retry: (count, error) =>
+      !(axios.isAxiosError(error) && error.response?.status === 404) && count < 1,
+    refetchInterval: (query) =>
+      !query.state.data && ['queued', 'processing'].includes(meeting?.status ?? '')
+        ? 3000 : false,
+  
   })
+
+  useEffect(() => {
+    if (isCompleted && meetingId) {
+      void queryClient.invalidateQueries({ queryKey: ['transcript', meetingId] })
+    }
+  }, [isCompleted, meetingId, queryClient])
 
   // Fetch AI insights after processing completes
   const insightsQuery = useQuery({
@@ -387,6 +404,10 @@ export default function MeetingDetails() {
   ])
 
   const transcriptText = transcriptQuery.data?.text
+  const hasTranscript = Boolean(transcriptText?.trim())
+  const transcriptMissing = axios.isAxiosError(transcriptQuery.error) &&
+    transcriptQuery.error.response?.status === 404
+  const canRetry = meeting.status === 'failed' && hasTranscript
 
   // Progress steps reflect actual meeting status
   const steps = [
@@ -396,8 +417,8 @@ export default function MeetingDetails() {
       completed: true,
     },
     {
-      label: 'Uploaded',
-      description: 'Recording added',
+      label: hasTranscript ? 'Transcript' : 'Input',
+      description: hasTranscript ? 'Transcript saved' : 'Meeting input added',
       completed: [
         'uploaded',
         'queued',
@@ -560,13 +581,13 @@ export default function MeetingDetails() {
 
           <div>
             <h2 className="text-lg font-bold text-[#15182D]">
-              Meeting Recording
+              Meeting Input
             </h2>
 
             <p className="mt-1 text-sm text-slate-500">
               {meeting.status === 'created'
                 ? 'Upload your audio or video recording.'
-                : 'Your recording has been submitted for analysis.'}
+                : hasTranscript ? 'Your transcript is saved and available below.' : 'Meeting input submitted for analysis.'}
             </p>
           </div>
         </div>
@@ -746,7 +767,7 @@ export default function MeetingDetails() {
 
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold text-slate-900">
-                Recording uploaded successfully
+                {hasTranscript ? 'Transcript saved successfully' : 'Meeting input submitted'}
               </p>
 
               <p className="mt-1 text-xs text-slate-500">
@@ -785,7 +806,7 @@ export default function MeetingDetails() {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Generate transcripts and intelligent insights.
+                {hasTranscript ? 'Generate insights from your saved transcript.' : 'Generate transcripts and intelligent insights.'}
               </p>
             </div>
           </div>
@@ -793,7 +814,7 @@ export default function MeetingDetails() {
           <button
             type="button"
             disabled={
-              meeting.status !== 'uploaded' ||
+              (meeting.status !== 'uploaded' && !canRetry) ||
               processMutation.isPending
             }
             onClick={() => processMutation.mutate()}
@@ -810,7 +831,7 @@ export default function MeetingDetails() {
 
             {processMutation.isPending
               ? 'Starting...'
-              : 'Start AI Processing'}
+              : canRetry ? 'Retry AI Processing' : 'Start AI Processing'}
           </button>
         </div>
 
@@ -828,8 +849,8 @@ export default function MeetingDetails() {
             />
 
             {meeting.status === 'queued'
-              ? 'Your recording is queued and waiting for an available worker.'
-              : 'MeetIQ is transcribing and analyzing your recording.'}
+              ? 'Your meeting is queued and waiting for an available worker.'
+              : hasTranscript ? 'MeetIQ is analyzing your saved transcript.' : 'MeetIQ is processing your meeting input.'}
           </div>
         )}
 
@@ -899,7 +920,7 @@ export default function MeetingDetails() {
 
         {/* TAB CONTENT */}
         <div className="min-h-[300px] p-6 sm:p-8">
-          {!isCompleted ? (
+          {!isCompleted && activeTab !== 'transcript' ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <div className="rounded-2xl bg-indigo-50 p-5">
                 <MessageSquareText
@@ -913,9 +934,9 @@ export default function MeetingDetails() {
               </h3>
 
               <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
-                Upload a meeting recording and complete AI
-                processing to view its summary, transcript,
-                action items, and decisions.
+                {meeting.status === 'failed'
+                  ? 'AI processing failed. Any saved transcript remains available in the Transcript tab.'
+                  : 'Complete AI processing to view the summary, action items and decisions.'}
               </p>
             </div>
           ) : activeTab === 'transcript' ? (
@@ -939,6 +960,12 @@ export default function MeetingDetails() {
                   />
                   Loading transcript...
                 </div>
+              ) : transcriptMissing ? (
+                <p className="text-sm text-slate-500">
+                  {meeting.status === 'failed'
+                    ? 'No saved transcript was found.'
+                    : 'The transcript is not available yet.'}
+                </p>
               ) : transcriptQuery.isError ? (
                 <div className="text-sm text-red-600">
                   Could not load transcript.

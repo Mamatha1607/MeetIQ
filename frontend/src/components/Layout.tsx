@@ -13,13 +13,23 @@ import {
   X,
   Bell,
   ChevronRight,
+  Mic,
 } from 'lucide-react'
+
+// ==========================================
+// SIDEBAR NAVIGATION
+// ==========================================
 
 const navigation = [
   {
-    to: '/',
+    to: '/dashboard',
     label: 'Dashboard',
     icon: LayoutDashboard,
+  },
+  {
+    to: '/live',
+    label: 'Live Meeting',
+    icon: Mic,
   },
   {
     to: '/meetings',
@@ -38,12 +48,17 @@ const navigation = [
   },
 ]
 
+// ==========================================
+// APPLICATION LAYOUT
+// ==========================================
+
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const navigate = useNavigate()
 
   return (
     <div className="min-h-screen bg-[#F8F9FD] text-slate-900">
+
       {/* Mobile overlay */}
       {sidebarOpen && (
         <button
@@ -60,6 +75,7 @@ export default function Layout() {
           fixed inset-y-0 left-0 z-50 flex w-[272px]
           flex-col border-r border-[#E8EAF2] bg-white
           transition-transform duration-300
+          overflow-y-auto
           lg:translate-x-0
           ${
             sidebarOpen
@@ -68,12 +84,13 @@ export default function Layout() {
           }
         `}
       >
+
         {/* Logo */}
-        <div className="flex h-[92px] items-center justify-between px-7">
+        <div className="flex h-[92px] shrink-0 items-center justify-between px-7">
           <button
             type="button"
             onClick={() => {
-              navigate('/')
+              navigate('/dashboard')
               setSidebarOpen(false)
             }}
             className="flex items-center gap-3 text-left"
@@ -112,7 +129,7 @@ export default function Layout() {
             <NavLink
               key={to}
               to={to}
-              end={to === '/'}
+              end={to === '/dashboard'}
               onClick={() => setSidebarOpen(false)}
               className={({ isActive }) =>
                 `
@@ -133,6 +150,7 @@ export default function Layout() {
           ))}
         </nav>
 
+        {/* Settings */}
         <div className="mt-6 border-t border-slate-100 px-4 pt-5">
           <div
             className="flex cursor-default items-center gap-3.5 rounded-xl px-4 py-3 text-sm font-medium text-slate-400"
@@ -146,6 +164,7 @@ export default function Layout() {
         {/* Bottom promotional card */}
         <div className="mt-auto p-4">
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#8177F9] to-[#4F46E5] p-5 text-white">
+
             <div className="absolute -right-10 -top-10 h-32 w-32 rounded-full bg-white/10" />
 
             <div className="relative">
@@ -182,9 +201,12 @@ export default function Layout() {
 
       {/* Main content */}
       <div className="min-h-screen lg:pl-[272px]">
+
         {/* Top header */}
         <header className="sticky top-0 z-30 flex h-[76px] items-center justify-between border-b border-[#E8EAF2] bg-white/95 px-5 backdrop-blur-md sm:px-9">
+
           <div className="flex items-center gap-4">
+
             <button
               type="button"
               aria-label="Open navigation"
@@ -207,6 +229,7 @@ export default function Layout() {
 
           {/* Header right */}
           <div className="flex items-center gap-4">
+
             <div
               title="Notifications coming soon"
               className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500"
@@ -222,11 +245,13 @@ export default function Layout() {
             >
               M
             </div>
+
           </div>
         </header>
 
         {/* Page content */}
         <Outlet />
+
       </div>
     </div>
   )
