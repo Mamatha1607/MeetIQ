@@ -30,3 +30,25 @@ node_modules/
 
 # Celery Beat runtime files
 celerybeat-schedule*
+# Generated evaluation results
+backend/evaluations/results/
+
+# Testing artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+# Additional audio and video recordings
+*.webm
+*.mp4
+*.m4a
+*.ogg
+
+# Frontend build output
+frontend/dist/
+
+# Additional Python environments
+.venv/
+venv/
+
+# Model caches
+.cache/

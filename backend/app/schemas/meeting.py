@@ -1,12 +1,14 @@
+
 import uuid
 from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.meeting import MeetingStatus
-#BaseModel = Make this class a Pydantic validation model.
+
+
 class MeetingCreate(BaseModel):
-   #Pydantic knows title must be a str because of : str, and Field adds the extra length rules.
-    title: str = Field( #Field → lets us add validation rules
+    title: str = Field(
         min_length=1,
         max_length=255,
     )
@@ -16,12 +18,31 @@ class MeetingCreate(BaseModel):
         max_length=2000,
     )
 
+
+class LiveMeetingCreate(BaseModel):
+    """Request to save a completed live meeting."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    session_id: uuid.UUID
+
+    title: str = Field(
+        min_length=1,
+        max_length=255,
+    )
+
+    transcript: str = Field(
+        min_length=1,
+        max_length=500_000,
+    )
+
+    language: str | None = Field(
+        default=None,
+        max_length=20,
+    )
+
+
 class MeetingResponse(BaseModel):
-
-    """
-    Defines the data returned for a meeting.
-    """
-
     id: uuid.UUID
     title: str
     description: str | None
@@ -33,12 +54,10 @@ class MeetingResponse(BaseModel):
     processing_completed_at: datetime | None
     error_message: str | None
 
-    #from_attributes=True → Allows Pydantic to read data from database objects.
-    model_config = ConfigDict(from_attributes=True) 
-    
-class MeetingUpdate(BaseModel):
-    """Fields that can be updated on an existing meeting."""
+    model_config = ConfigDict(from_attributes=True)
 
+
+class MeetingUpdate(BaseModel):
     title: str | None = Field(
         default=None,
         min_length=1,

@@ -14,6 +14,7 @@ from app.models.meeting_insight import MeetingInsight
 from app.schemas.meeting_insight import MeetingInsightResponse
 from app.schemas.meeting import (
     MeetingCreate,
+    LiveMeetingCreate,
     MeetingUpdate,
     MeetingResponse,
 )
@@ -96,6 +97,81 @@ def create_meeting(
     db.refresh(meeting)
 
     return meeting
+
+@router.post(
+    "/live/save",
+    response_model=MeetingResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def save_live_meeting(
+    meeting_data: LiveMeetingCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Save a live transcript and queue insight generation once."""
+    meeting_id = meeting_data.session_id
+
+    def existing_save():
+        meeting = db.get(Meeting, meeting_id)
+        if meeting is None:
+            return None
+        if meeting.user_id != current_user.id:
+            raise HTTPException(status_code=409, detail="Session ID unavailable")
+        transcript = db.scalar(
+            select(Transcript).where(Transcript.meeting_id == meeting_id)
+        )
+        if (transcript is None or transcript.text != meeting_data.transcript
+                or meeting.title != meeting_data.title):
+            raise HTTPException(status_code=409, detail="Session ID already used")
+        return meeting
+
+    existing = existing_save()
+    if existing is not None:
+        return existing
+
+    meeting = Meeting(
+        id=meeting_id,
+        user_id=current_user.id,
+        title=meeting_data.title,
+        status=MeetingStatus.QUEUED,
+        queued_at=datetime.now(timezone.utc),
+    )
+    try:
+        db.add(meeting)
+        db.flush()
+        db.add(Transcript(
+            meeting_id=meeting_id,
+            text=meeting_data.transcript,
+            language=meeting_data.language,
+        ))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = existing_save()
+        if existing is not None:
+            return existing
+        raise
+
+    try:
+        process_meeting_task.delay(str(meeting_id))
+    except (OperationalError, ConnectionError, TimeoutError):
+        db.rollback()
+        db.execute(
+            update(Meeting)
+            .where(Meeting.id == meeting_id,
+                   Meeting.status == MeetingStatus.QUEUED)
+            .values(
+                status=MeetingStatus.FAILED,
+                processing_completed_at=datetime.now(timezone.utc),
+                error_message="Transcript saved; unable to queue AI insights",
+            )
+            .execution_options(synchronize_session=False)
+        )
+        db.commit()
+
+    db.refresh(meeting)
+    return meeting
+
 
 @router.get(
     "/",
@@ -266,11 +342,17 @@ def start_meeting_processing(
         )
 
     # STEP 3: Only uploaded meetings can be queued.
-    if meeting.status != MeetingStatus.UPLOADED:
+    retry_saved_transcript = False
+    if meeting.status == MeetingStatus.FAILED:
+        retry_saved_transcript = db.scalar(
+            select(Transcript.id).where(Transcript.meeting_id == meeting_id)
+        ) is not None
+
+    if meeting.status != MeetingStatus.UPLOADED and not retry_saved_transcript:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Meeting must be uploaded before processing",
+            detail="Meeting must be uploaded or have a saved transcript from a failed attempt",
         )
 
     # STEP 4: Reserve the meeting for processing.
@@ -288,16 +370,16 @@ def start_meeting_processing(
     db.commit()
     db.refresh(meeting)
 
+    
     try:
         # STEP 5: Submit the meeting ID to Redis.
-        # Celery will execute this task separately.
         process_meeting_task.delay(str(meeting.id))
 
     except (OperationalError, ConnectionError, TimeoutError) as exc:
-    # STEP 6: Handle a task submission failure.
+        # STEP 6: Handle task submission failure.
         db.rollback()
 
-        result = db.execute(
+        db.execute(
             update(Meeting)
             .where(
                 Meeting.id == meeting_id,
@@ -313,13 +395,13 @@ def start_meeting_processing(
 
         db.commit()
 
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Background processing is temporarily unavailable",
-    ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background processing is temporarily unavailable",
+        ) from exc
 
-    # STEP 7: Return immediately.
-    # Whisper will run inside the Celery worker.
+    # STEP 7: Return immediately after successful submission.
+    # Whisper and Gemini run inside the Celery worker.
     return meeting
 
 @router.get(

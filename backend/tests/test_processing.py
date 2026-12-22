@@ -228,7 +228,7 @@ def test_duplicate_processing_request(
     assert second_response.status_code == 409
 
     assert second_response.json() == {
-        "detail": "Meeting must be uploaded before processing"
+        "detail": "Meeting must be uploaded or have a saved transcript from a failed attempt"
     }
 
     # STEP 6: Verify only one task was submitted.
@@ -263,7 +263,7 @@ def test_created_meeting_cannot_start_processing(authenticated_client):
     assert response.status_code == 409
 
     assert response.json() == {
-        "detail": "Meeting must be uploaded before processing"
+        "detail": "Meeting must be uploaded or have a saved transcript from a failed attempt"
     }
 
 

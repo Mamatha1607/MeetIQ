@@ -1,0 +1,29 @@
+
+# Backend and API
+fastapi==0.141.1
+uvicorn[standard]==0.52.1
+python-multipart==0.0.32
+pydantic==2.13.4
+
+# Database
+SQLAlchemy==2.0.51
+alembic==1.19.0
+psycopg[binary]==3.3.4
+
+# Authentication and configuration
+argon2-cffi==25.1.0
+PyJWT==2.15.1
+email-validator==2.3.0
+pydantic-settings==2.14.2
+
+# Background processing
+celery==5.6.3
+redis==8.1.0
+
+# Audio transcription
+openai-whisper==20250625
+faster-whisper==1.2.1
+numpy==2.5.3
+
+# Generative AI
+google-genai==3.6.1
